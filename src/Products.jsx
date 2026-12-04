@@ -110,7 +110,7 @@ export default function Products({ q: q0 = '', startNew }) {
           <label>Or create a new one<input placeholder="e.g. Heavy Duty Steel" value={form.newCat} onChange={set('newCat')} /></label>
         </div>
         <div className="two">
-          <label>Price (GH₵)<input required type="number" min="0" step="0.01" value={form.price} onChange={set('price')} /></label>
+          <label>Price (GH₵)<input required type='text' min="0" step="0.01" value={form.price} onChange={set('price')} /></label>
           <label>Sizes (comma separated)<input placeholder="3x7 ft, 3.5x7 ft" value={form.sizes} onChange={set('sizes')} /></label>
         </div>
         <div className="two">
