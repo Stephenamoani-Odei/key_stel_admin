@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search, Plus, Minus, Trash2, Printer } from 'lucide-react'
 import { supabase } from './supabase.js'
-import { money } from './lib.js'
+import { money, priceText, isPlain } from './lib.js'
 import Receipt, { printReceipt } from './Receipt.jsx'
 import { callBroadcast, normGhana } from './sms.js'
 
@@ -30,7 +30,8 @@ export default function POS({ onDone }) {
   const add = (p) => setCart((c) => {
     const ex = c.find((l) => l.id === p.id)
     if (ex) return c.map((l) => (l.id === p.id ? { ...l, qty: Math.min(l.qty + 1, p.stock) } : l))
-    return [...c, { id: p.id, name: p.name, stock: p.stock, price: String(p.price), qty: 1 }]
+    // A range price (6000-7000) starts empty: the cashier types the agreed price.
+    return [...c, { id: p.id, name: p.name, stock: p.stock, price: isPlain(p.price) ? String(p.price) : '', range: isPlain(p.price) ? '' : String(p.price).trim(), qty: 1 }]
   })
   const setQty = (id, qty) => setCart((c) => c.flatMap((l) => (l.id !== id ? [l] : qty < 1 ? [] : [{ ...l, qty: Math.min(qty, l.stock) }])))
   const setPrice = (id, v) => setCart((c) => c.map((l) => (l.id === id ? { ...l, price: v } : l)))
@@ -46,6 +47,8 @@ export default function POS({ onDone }) {
     setErr('')
     if (!cart.length) return setErr('Add at least one door to the sale.')
     if (needPhone && !normGhana(f.phone)) return setErr("Enter the customer's Ghana mobile number (for example 0241234567) so they receive their thank-you message.")
+    const noPrice = cart.find((l) => l.range && !(+l.price > 0))
+    if (noPrice) return setErr(`Enter the agreed price for ${noPrice.name}. Its price is a range (${priceText(noPrice.range)}).`)
     if (cashShort) return setErr('Cash received is less than the total.')
     setBusy(true)
     const { data: id, error } = await supabase.rpc('record_walkin_sale', {
@@ -93,7 +96,7 @@ export default function POS({ onDone }) {
             <div className="pgrid">{shown.map((p) => (
               <button key={p.id} className="pitem" disabled={p.stock < 1} onClick={() => add(p)}>
                 {p.images?.[0] ? <img src={p.images[0]} alt="" /> : <div className="thumb" style={{ width: '100%', height: 90 }} />}
-                <b>{p.name}</b><span>{money(p.price)}</span><small className={p.stock < 1 ? 'low' : ''}>{p.stock < 1 ? 'Out of stock' : `${p.stock} in stock`}</small>
+                <b>{p.name}</b><span>{priceText(p.price)}</span><small className={p.stock < 1 ? 'low' : ''}>{p.stock < 1 ? 'Out of stock' : `${p.stock} in stock`}</small>
               </button>))}</div>}
         </div>
 
@@ -101,11 +104,11 @@ export default function POS({ onDone }) {
           <h2 style={{ marginBottom: 8 }}>Current sale</h2>
           {cart.length === 0 ? <p className="empty">Tap a door to add it.</p> : cart.map((l) => (
             <div className="cartline" key={l.id}>
-              <div><b>{l.name}</b>
+              <div><b>{l.name}</b>{l.range && <small className={+l.price > 0 ? '' : 'low'} style={{ display: 'block' }}>Price range {priceText(l.range)}: type the agreed price</small>}
                 <div className="stepper" style={{ marginTop: 6 }}>
                   <button onClick={() => setQty(l.id, l.qty - 1)} aria-label="Less"><Minus size={14} /></button><span style={{ width: 28, textAlign: 'center' }}>{l.qty}</span>
                   <button onClick={() => setQty(l.id, l.qty + 1)} aria-label="More"><Plus size={14} /></button>
-                  <input type="number" min="0" step="0.01" value={l.price} onChange={(e) => setPrice(l.id, e.target.value)} style={{ width: 100 }} aria-label="Price each" />
+                  <input type="number" min="0" step="0.01" placeholder="Price" value={l.price} onChange={(e) => setPrice(l.id, e.target.value)} style={{ width: 100 }} aria-label="Price each" />
                 </div></div>
               <div style={{ textAlign: 'right' }}><b>{money((+l.price || 0) * l.qty)}</b><br /><button className="act-btn" onClick={() => setQty(l.id, 0)} aria-label="Remove"><Trash2 size={15} /></button></div>
             </div>))}

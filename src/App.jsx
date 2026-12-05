@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
-import { Home, Package, LayoutGrid, Boxes, ShoppingCart, BarChart3, FileText, Users, Settings as Cog, LogOut, Menu, Bell, Search, ChevronDown, UserRound, MessageSquare, History, Store, Receipt as ReceiptIcon } from 'lucide-react'
+import { Home, Package, LayoutGrid, Boxes, ShoppingCart, BarChart3, FileText, Users, Settings as Cog, LogOut, Menu, Bell, Search, ChevronDown, UserRound, MessageSquare, History, Store, Building2, Headset, PieChart, Receipt as ReceiptIcon } from 'lucide-react'
 import { supabase } from './supabase.js'
 import { callBroadcast } from './sms.js'
 import Login from './Login.jsx'
@@ -21,7 +21,15 @@ const Staff = lazy(() => import('./Staff.jsx'))
 const Settings = lazy(() => import('./Settings.jsx'))
 const Branches = lazy(() => import('./Branches.jsx'))
 
-const NAV = [[Home, 'Overview'], [ReceiptIcon, 'Point of Sale'], [Package, 'Products'], [LayoutGrid, 'Categories'], [Boxes, 'Inventory'], [ShoppingCart, 'Orders'], [UserRound, 'Customers'], [MessageSquare, 'Messages'], [BarChart3, 'Sales & Analytics'], [FileText, 'Reports'], [Store, 'Branches'], [Users, 'Staff & Access Control'], [History, 'Audit Log'], [Cog, 'Settings']]
+// Sidebar: single links and expandable groups. The page names (the second item) are used by go() and the rest of the app, so they must not change.
+const NAV = [
+  [Home, 'Overview'], [ReceiptIcon, 'Point of Sale'], [Package, 'Products'], [LayoutGrid, 'Categories'], [Boxes, 'Inventory'], [ShoppingCart, 'Orders'],
+  { name: 'Customer Care', icon: Headset, items: [[UserRound, 'Customers'], [MessageSquare, 'Messages']] },
+  { name: 'Reports & Analytics', icon: PieChart, items: [[BarChart3, 'Sales & Analytics'], [FileText, 'Reports']] },
+  { name: 'Manage Store', icon: Store, items: [[Building2, 'Branches'], [Users, 'Staff & Access Control'], [History, 'Audit Log']] },
+  [Cog, 'Settings'],
+]
+const GROUPS = NAV.filter((n) => !Array.isArray(n))
 
 function TopSearch({ go }) {
   const [q, setQ] = useState(''), [res, setRes] = useState(null)
@@ -52,7 +60,7 @@ function TopSearch({ go }) {
 
 export default function App() {
   const [session, setSession] = useState(undefined), [role, setRole] = useState(null), [pname, setPname] = useState(''), [must, setMust] = useState(false)
-  const [nav, setNav] = useState({ page: 'Overview', q: '', startNew: false, n: 0 }), [menu, setMenu] = useState(false), [bell, setBell] = useState(false), [acct, setAcct] = useState(false)
+  const [nav, setNav] = useState({ page: 'Overview', q: '', startNew: false, n: 0 }), [menu, setMenu] = useState(false), [bell, setBell] = useState(false), [acct, setAcct] = useState(false), [openG, setOpenG] = useState({})
   const [alerts, setAlerts] = useState({ pending: 0, unread: 0, low: 0 }), [branch, setBranch] = useState(null)
   const go = (page, q = '', startNew = false) => { setNav((s) => ({ page, q, startNew, n: s.n + 1 })); setMenu(false); setBell(false); setAcct(false) }
 
@@ -74,6 +82,10 @@ export default function App() {
     document.addEventListener('click', close)
     return () => document.removeEventListener('click', close)
   }, [])
+  useEffect(() => {
+    const g = GROUPS.find((x) => x.items.some(([, l]) => l === nav.page))
+    if (g) setOpenG((s) => (s[g.name] ? s : { ...s, [g.name]: true }))
+  }, [nav.page])
   useEffect(() => {
     if (!supabase) return
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
@@ -115,17 +127,32 @@ export default function App() {
   if (must) return <ResetPassword title="Choose your own password" forbid="keyStel1234" onDone={async () => { await supabase.rpc('password_changed'); setMust(false) }} />
 
   const admin = role === 'admin' || role === 'superadmin', email = session.user.email, label = pname || email, P = nav.page
-  const items = NAV.filter(([, l]) => (admin || (l !== 'Staff & Access Control' && l !== 'Audit Log')) && (l !== 'Branches' || role === 'superadmin'))
+  const canSee = (l) => (admin || (l !== 'Staff & Access Control' && l !== 'Audit Log')) && (l !== 'Branches' || role === 'superadmin')
+  const badge = (l) => (l === 'Orders' ? alerts.pending : l === 'Messages' ? alerts.unread : 0)
+  const link = ([Icon, l], sub) => (
+    <a key={l} href="#" className={P === l ? 'on' : ''} onClick={(e) => { e.preventDefault(); go(l) }}>
+      <Icon size={sub ? 17 : 19} /><span>{l}</span>{badge(l) > 0 && <em>{badge(l)}</em>}
+    </a>)
   const alertCount = alerts.pending + (alerts.unread ? 1 : 0) + (alerts.low ? 1 : 0)
   return (
     <div className="shell">
       <div className={'scrim' + (menu ? ' on' : '')} onClick={() => setMenu(false)} />
       <aside className={'side' + (menu ? ' open' : '')}>
         <div className="brand"><span className="logo">KEY-STEL</span><small>Your Secured Partner!</small></div>
-        <nav>{items.map(([Icon, label]) => (
-          <a key={label} href="#" className={P === label ? 'on' : ''} onClick={(e) => { e.preventDefault(); go(label) }}>
-            <Icon size={19} /><span>{label}</span>{label === 'Orders' && alerts.pending > 0 && <em>{alerts.pending}</em>}{label === 'Messages' && alerts.unread > 0 && <em>{alerts.unread}</em>}
-          </a>))}</nav>
+        <nav>{NAV.map((n) => {
+          if (Array.isArray(n)) return canSee(n[1]) ? link(n) : null
+          const kids = n.items.filter(([, l]) => canSee(l))
+          if (!kids.length) return null
+          const has = kids.some(([, l]) => l === P), isOpen = openG[n.name] ?? has
+          const GIcon = n.icon, total = kids.reduce((sum, [, l]) => sum + badge(l), 0)
+          return (
+            <div key={n.name}>
+              <button type="button" className={'navgroup' + (has && !isOpen ? ' has-on' : '')} aria-expanded={isOpen} onClick={() => setOpenG((s) => ({ ...s, [n.name]: !isOpen }))}>
+                <GIcon size={19} /><span>{n.name}</span>{!isOpen && total > 0 && <em>{total}</em>}<ChevronDown size={16} className="chev" />
+              </button>
+              {isOpen && <div className="subnav">{kids.map((k) => link(k, true))}</div>}
+            </div>)
+        })}</nav>
         <div className="status"><i /> System Online <small>v1.0.0</small></div>
       </aside>
       <main>

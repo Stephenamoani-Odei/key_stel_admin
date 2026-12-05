@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2, X, ImagePlus } from 'lucide-react'
 import { supabase } from './supabase.js'
 import { useDialog } from './Dialog.jsx'
-import { money, resizeImage } from './lib.js'
+import { priceText, resizeImage } from './lib.js'
 
 const MAX_PHOTOS = 6
 const bucketPath = (url) => (url.split('/product-images/')[1] || '').split('?')[0]
@@ -47,13 +47,13 @@ export default function Products({ q: q0 = '', startNew }) {
       category_id = c.data.id
     }
     const payload = {
-      category_id, name: form.name, description: form.description, price: +form.price,
+      category_id, name: form.name, description: form.description, price: String(form.price).trim(),
       sizes: form.sizes.split(',').map((s) => s.trim()).filter(Boolean),
       stock: +form.stock, low_stock_threshold: +form.low_stock_threshold, available: form.available, images: urls,
     }
     const { error } = form.id ? await supabase.from('products').update(payload).eq('id', form.id) : await supabase.from('products').insert(payload)
     if (error) {
-      setErr(error.message)
+      setErr(error.message.includes('products_price_format') ? 'Price must be a number like 6000, or a range like 6000-7000 (no commas or GH₵).' : error.message)
       if (uploaded.length) await supabase.storage.from('product-images').remove(uploaded)
     } else {
       // Photos the owner removed are cleaned out of storage too (best effort).
@@ -95,7 +95,7 @@ export default function Products({ q: q0 = '', startNew }) {
             <tbody>{shown.map((p) => (
               <tr key={p.id}>
                 <td>{p.images?.[0] ? <img className="thumb" src={p.images[0]} alt="" /> : <div className="thumb" />}{p.images?.length > 1 && <small>{p.images.length} photos</small>}</td>
-                <td><b>{p.name}</b></td><td>{p.categories?.name || 'Uncategorised'}</td><td>{money(p.price)}</td>
+                <td><b>{p.name}</b></td><td>{p.categories?.name || 'Uncategorised'}</td><td>{priceText(p.price)}</td>
                 <td>{p.stock}{p.stock <= p.low_stock_threshold && <small className="low">Low stock</small>}</td>
                 <td><button className={'st ' + (p.available && p.stock > 0 ? 'delivered' : 'pending')} onClick={() => toggle(p)}>{p.available && p.stock > 0 ? 'In stock' : 'Out of stock'}</button></td>
                 <td className="act"><button onClick={() => open(p)} aria-label="Edit"><Pencil size={16} /></button><button onClick={() => remove(p)} aria-label="Delete"><Trash2 size={16} /></button></td>
@@ -110,7 +110,7 @@ export default function Products({ q: q0 = '', startNew }) {
           <label>Or create a new one<input placeholder="e.g. Heavy Duty Steel" value={form.newCat} onChange={set('newCat')} /></label>
         </div>
         <div className="two">
-          <label>Price (GH₵)<input required type='text' min="0" step="0.01" value={form.price} onChange={set('price')} /></label>
+          <label>Price (GH₵)<input required type="text" inputMode="decimal" placeholder="e.g. 6000 or 6000-7000" pattern="[0-9]+(\.[0-9]{1,2})?(\s?(-|–)\s?[0-9]+(\.[0-9]{1,2})?)?" title="A price like 6000, or a range like 6000-7000" value={form.price} onChange={set('price')} /></label>
           <label>Sizes (comma separated)<input placeholder="3x7 ft, 3.5x7 ft" value={form.sizes} onChange={set('sizes')} /></label>
         </div>
         <div className="two">
